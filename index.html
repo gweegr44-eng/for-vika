@@ -20,6 +20,8 @@
       padding: 0;
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
     }
 
     html, body {
@@ -104,51 +106,15 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 16px 12px 62px;
+      padding: 12px 8px 66px;
     }
 
-    .heart-box {
-      position: relative;
-      width: min(94vw, 560px);
-      aspect-ratio: 1.06 / 1;
-      max-height: 78vh;
-    }
-
-    .word {
-      position: absolute;
-      transform: translate(-50%, -50%) scale(0.78);
-      white-space: nowrap;
-      font-weight: 600;
-      line-height: 1;
-      opacity: 0;
-      filter: blur(3px);
+    canvas#heartCanvas {
+      width: min(96vw, 560px);
+      aspect-ratio: 1.08 / 1;
+      max-height: 76vh;
+      display: block;
       pointer-events: none;
-      text-shadow:
-        0 0 8px rgba(255, 65, 60, 0.65),
-        0 0 18px rgba(230, 35, 45, 0.35);
-      transition:
-        opacity 0.42s ease,
-        transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-        filter 0.42s ease,
-        color 0.55s ease,
-        text-shadow 0.55s ease;
-    }
-
-    .word.show {
-      opacity: 1;
-      transform: translate(-50%, -50%) scale(1);
-      filter: blur(0);
-    }
-
-    .word.flash {
-      opacity: 1;
-      color: #ffffff !important;
-      text-shadow:
-        0 0 10px rgba(255, 255, 255, 0.98),
-        0 0 22px rgba(255, 95, 95, 0.85),
-        0 0 34px rgba(255, 55, 75, 0.55);
-      transform: translate(-50%, -50%) scale(1.1);
-      z-index: 5;
     }
 
     .replay-btn {
@@ -193,7 +159,7 @@
   <canvas id="fx"></canvas>
 
   <main class="stage">
-    <div class="heart-box" id="heartBox"></div>
+    <canvas id="heartCanvas"></canvas>
   </main>
 
   <button class="replay-btn" id="replayBtn">Еще разок</button>
@@ -248,7 +214,6 @@
       'T’estimo',
       'Quérote',
       'Maite zaitut',
-      'Rwy’n dy garu di',
       'Ég elska þig',
       'Aš tave myliu',
       'Es tevi mīlu',
@@ -261,18 +226,16 @@
       'Aku cinta kamu',
       'Saya cinta kamu',
       'Mahal kita',
-      'मैं तुमसे प्यार करता हूँ',
       'Nakupenda',
       'Ek het jou lief',
       'أحبك',
       'دوستت دارم',
-      'אני אוהב אותך',
       'Mi amas vin',
       'Men seni sevaman',
       'Сені жақсы көремін'
     ];
 
-    const shortPhrases = ['사랑해', '我爱你', '愛してる', 'Ti amo', 'Te amo', 'Të dua', 'أحبك', '♥'];
+    const shortPhrases = ['사랑해', '我爱你', '愛してる', 'Ti amo', 'Te amo', 'Të dua', '♥'];
 
     const palette = [
       '#ff4d4d',
@@ -285,14 +248,20 @@
       '#ff6b6b'
     ];
 
-    const heartBox = document.getElementById('heartBox');
+    const heartCanvas = document.getElementById('heartCanvas');
+    const hctx = heartCanvas.getContext('2d');
     const replayBtn = document.getElementById('replayBtn');
-    const measureCanvas = document.createElement('canvas');
-    const measureCtx = measureCanvas.getContext('2d');
 
-    let wordElements = [];
-    let buildTimers = [];
+    let heartItems = [];
+    let heartW = 0;
+    let heartH = 0;
+    let animStart = 0;
+    let showBtnDone = false;
     let phrasePool = [];
+
+    const BUILD_MS = 12000;
+    const FADE_MS = 420;
+    const FLASH_MS = 520;
 
     function haptic() {
       if (tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred) {
@@ -336,45 +305,47 @@
           start = x;
         } else if (!hit && inside) {
           inside = false;
-          if (x - start > 0.035) spans.push([start, x]);
+          if (x - start > 0.04) spans.push([start, x]);
         }
       }
-      if (inside && maxX - start > 0.035) spans.push([start, maxX]);
+      if (inside && maxX - start > 0.04) spans.push([start, maxX]);
       return spans;
     }
 
-    function measure(text, fontPx) {
-      measureCtx.font = `600 ${fontPx}px Inter, -apple-system, sans-serif`;
-      return measureCtx.measureText(text).width;
+    function measureTextPx(text, fontStr) {
+      hctx.font = fontStr;
+      return hctx.measureText(text).width;
     }
 
-    function pickBest(maxW, fontPx) {
-      for (let t = 0; t < 24; t++) {
+    function pickBest(maxW, fontStr) {
+      for (let t = 0; t < 26; t++) {
         const candidate = nextFromPool();
-        const w = measure(candidate, fontPx);
+        const w = measureTextPx(candidate, fontStr);
         if (w <= maxW) return { text: candidate, width: w };
       }
       for (const p of shuffle(phrases)) {
-        const w = measure(p, fontPx);
+        const w = measureTextPx(p, fontStr);
         if (w <= maxW) return { text: p, width: w };
       }
       for (const p of shortPhrases) {
-        const w = measure(p, fontPx);
+        const w = measureTextPx(p, fontStr);
         if (w <= maxW) return { text: p, width: w };
       }
-      return { text: '♥', width: measure('♥', fontPx) };
+      return { text: '♥', width: measureTextPx('♥', fontStr) };
     }
 
-    function fillSpan(px1, px2, py, fontPx) {
+    function fillSpan(px1, px2, py, fontPx, fontStr) {
       const segW = px2 - px1;
-      const minGap = fontPx * 0.65;
+      const minGap = Math.max(7, fontPx * 1.15);
+      const pad = Math.min(fontPx * 0.4, segW * 0.02);
+      const usable = Math.max(0, segW - pad * 2);
       const chosen = [];
       let used = 0;
 
       while (true) {
-        const remaining = segW - used - (chosen.length > 0 ? minGap : 0);
-        if (remaining < fontPx * 1.15) break;
-        const item = pickBest(remaining, fontPx);
+        const remaining = usable - used - (chosen.length > 0 ? minGap : 0);
+        if (remaining < fontPx * 1.1) break;
+        const item = pickBest(remaining, fontStr);
         if (chosen.length > 0) used += minGap;
         chosen.push(item);
         used += item.width;
@@ -393,9 +364,7 @@
           size: fontPx
         });
       } else {
-        const pad = Math.min(fontPx * 0.35, segW * 0.03);
-        const usable = segW - pad * 2;
-        const gap = Math.max(fontPx * 0.4, (usable - totalTextW) / (chosen.length - 1));
+        const gap = (usable - totalTextW) / (chosen.length - 1);
         let cursor = px1 + pad;
         for (const c of chosen) {
           placed.push({
@@ -410,93 +379,127 @@
       return placed;
     }
 
-    function buildLayout() {
-      wordElements.forEach((el) => el.remove());
-      wordElements = [];
-      phrasePool = [];
+    function buildHeartLayout() {
+      const rect = heartCanvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      heartW = Math.max(260, rect.width);
+      heartH = Math.max(240, rect.height);
+      heartCanvas.width = Math.round(heartW * dpr);
+      heartCanvas.height = Math.round(heartH * dpr);
+      hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const rect = heartBox.getBoundingClientRect();
-      const W = rect.width;
-      const H = rect.height;
-      const rows = 23;
+      phrasePool = [];
+      const rows = heartW < 420 ? 17 : 20;
       const yTop = 1.18;
       const yBottom = -1.0;
-      const fontPx = Math.max(7.1, Math.min(10.6, W * 0.0195));
-      const padX = W * 0.03;
-      const drawW = W - padX * 2;
+      const fontPx = Math.max(7.2, Math.min(11.2, heartW * 0.022));
+      const fontStr = `600 ${fontPx.toFixed(1)}px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
+      const padX = heartW * 0.03;
+      const drawW = heartW - padX * 2;
 
       const items = [];
-
       for (let r = 0; r < rows; r++) {
         const y = yTop - (r / (rows - 1)) * (yTop - yBottom);
-        const py = ((yTop - y) / (yTop - yBottom)) * (H * 0.92) + H * 0.04;
+        const py = ((yTop - y) / (yTop - yBottom)) * (heartH * 0.90) + heartH * 0.05;
         const spans = getHeartSpans(y);
 
         for (const [x1, x2] of spans) {
           const px1 = padX + ((x1 + 1.16) / 2.32) * drawW;
           const px2 = padX + ((x2 + 1.16) / 2.32) * drawW;
-          if (px2 - px1 < fontPx * 1.1) continue;
-          const rowItems = fillSpan(px1, px2, py, fontPx);
+          if (px2 - px1 < fontPx * 1.15) continue;
+          const rowItems = fillSpan(px1, px2, py, fontPx, fontStr);
           for (const it of rowItems) {
             items.push({
               text: it.text,
               x: it.x,
               y: it.y,
               size: it.size,
-              color: palette[Math.floor(Math.random() * palette.length)]
+              fontStr,
+              color: palette[Math.floor(Math.random() * palette.length)],
+              delay: 0
             });
           }
         }
       }
 
-      items.forEach((it) => {
-        const el = document.createElement('span');
-        el.className = 'word';
-        el.textContent = it.text;
-        el.style.left = `${(it.x / W) * 100}%`;
-        el.style.top = `${(it.y / H) * 100}%`;
-        el.style.fontSize = `${it.size.toFixed(1)}px`;
-        el.style.color = it.color;
-        heartBox.appendChild(el);
-        wordElements.push(el);
+      const order = shuffle(items);
+      const stepMs = BUILD_MS / Math.max(1, order.length);
+      order.forEach((it, idx) => {
+        it.delay = 220 + idx * stepMs;
       });
+      heartItems = order;
     }
 
-    function clearTimers() {
-      buildTimers.forEach((id) => clearTimeout(id));
-      buildTimers = [];
+    function hexToRgb(hex) {
+      const n = parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
     }
 
-    function runAnimation() {
-      clearTimers();
-      replayBtn.classList.remove('show');
-      buildLayout();
+    function lerpColor(rgb, mix) {
+      const r = Math.round(rgb[0] + (255 - rgb[0]) * mix);
+      const g = Math.round(rgb[1] + (255 - rgb[1]) * mix);
+      const b = Math.round(rgb[2] + (255 - rgb[2]) * mix);
+      return `rgb(${r}, ${g}, ${b})`;
+    }
 
-      const order = shuffle(wordElements);
-      const total = order.length;
-      const stepMs = 12000 / Math.max(1, total);
+    function renderHeart(now) {
+      hctx.clearRect(0, 0, heartW, heartH);
+      const elapsed = now - animStart;
+      hctx.textAlign = 'center';
+      hctx.textBaseline = 'middle';
 
-      order.forEach((el, idx) => {
-        const t = setTimeout(() => {
-          el.classList.add('show', 'flash');
-          const off = setTimeout(() => {
-            el.classList.remove('flash');
-          }, 520);
-          buildTimers.push(off);
-        }, 220 + idx * stepMs);
-        buildTimers.push(t);
-      });
+      for (let i = 0; i < heartItems.length; i++) {
+        const it = heartItems[i];
+        const age = elapsed - it.delay;
+        if (age < 0) continue;
 
-      const endT = setTimeout(() => {
+        const fadeT = Math.min(1, age / FADE_MS);
+        const ease = 1 - Math.pow(1 - fadeT, 3);
+        const flashT = age < FLASH_MS ? 1 - age / FLASH_MS : 0;
+        const scale = 0.82 + 0.18 * ease + 0.08 * flashT;
+        const baseRgb = hexToRgb(it.color);
+
+        hctx.save();
+        hctx.translate(it.x, it.y);
+        hctx.scale(scale, scale);
+        hctx.globalAlpha = ease;
+        hctx.font = it.fontStr;
+        hctx.fillStyle = flashT > 0 ? lerpColor(baseRgb, flashT) : it.color;
+
+        if (flashT > 0.05) {
+          hctx.shadowColor = `rgba(255, 255, 255, ${(0.9 * flashT).toFixed(2)})`;
+          hctx.shadowBlur = 10 + 12 * flashT;
+        } else {
+          hctx.shadowColor = 'rgba(255, 65, 60, 0.72)';
+          hctx.shadowBlur = 9;
+        }
+
+        hctx.fillText(it.text, 0, 0);
+        hctx.restore();
+      }
+
+      if (!showBtnDone && elapsed >= 220 + BUILD_MS + 450) {
+        showBtnDone = true;
         replayBtn.classList.add('show');
-      }, 220 + total * stepMs + 560);
-      buildTimers.push(endT);
+      }
+    }
+
+    function startHeart(instant = false) {
+      buildHeartLayout();
+      showBtnDone = instant;
+      if (instant) {
+        animStart = performance.now() - (BUILD_MS + 2000);
+        replayBtn.classList.add('show');
+      } else {
+        animStart = performance.now();
+        replayBtn.classList.remove('show');
+      }
     }
 
     replayBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       haptic();
-      runAnimation();
+      startHeart(false);
     });
 
     const canvas = document.getElementById('fx');
@@ -651,6 +654,7 @@
         }
       }
 
+      renderHeart(t);
       requestAnimationFrame(loop);
     }
 
@@ -665,21 +669,21 @@
       resizeCanvas();
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        clearTimers();
-        buildLayout();
-        wordElements.forEach((el) => el.classList.add('show'));
-        replayBtn.classList.add('show');
+        startHeart(true);
       }, 260);
     });
 
     resizeCanvas();
     for (let i = 0; i < 64; i++) ambient.push(makeAmbient(true));
+    startHeart(false);
     requestAnimationFrame(loop);
 
     if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(runAnimation);
-    } else {
-      runAnimation();
+      document.fonts.ready.then(() => {
+        if (performance.now() - animStart < 900) {
+          startHeart(false);
+        }
+      });
     }
   </script>
 </body>
